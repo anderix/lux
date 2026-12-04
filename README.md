@@ -2,22 +2,22 @@
 
 lux is a small language built to be a great first language and then to be
 outgrown. Every feature is the simplest version of an idea you meet again in Rust,
-Swift, and Go, so the idea carries over when you move on to one of those — you
+Swift, and Go, so the idea carries over when you move on to one of those: you
 relearn the syntax, not the concept. What you take away is a working model of how
 a computer holds a value, makes a decision, and admits that an answer might not
-be there — and that is worth having whether or not you write another line of
-code. The few hard ideas lux leaves out — ownership, classes, goroutines — are
+be there, and that is worth having whether or not you write another line of
+code. The few hard ideas lux leaves out (ownership, classes, goroutines) are
 the ideas those bigger languages are built around, and they land better once you
 have written something that needs them.
 
-The whole language is one file — read [learn-lux.md](learn-lux.md): it is the
+The whole language is one file. Read [learn-lux.md](learn-lux.md): it is the
 reference, the tutorial, and the test corpus all at once, and the suite runs
 every example in it. The same material is built into the binary, so once lux is
 installed you can read it in your terminal with `lux learn`.
 
 ## Installing
 
-On macOS or Linux, install a prebuilt `lux` with one command — no Rust toolchain
+On macOS or Linux, install a prebuilt `lux` with one command, no Rust toolchain
 needed:
 
 ```
@@ -56,7 +56,7 @@ lux run examples/tour.lux
 
 `lux run` interprets a program directly. `lux trace <file.lux>` runs it the same
 way but narrates each line and the state it changes, so you can watch a program
-work step by step — the narration goes to stderr, so the program's own output
+work step by step. The narration goes to stderr, so the program's own output
 stays clean and can be captured on its own. `lux convert <rust|swift|go>
 <file.lux>` prints your program as real source in that language, and `lux build
 <file.lux>` runs the Rust translation through `rustc` to a native binary.
@@ -68,22 +68,22 @@ lux crawl
 ```
 
 `lux crawl` writes a small, playable text adventure into a `crawl/` folder and
-tells you how to play it. The whole world is the `world.lux` it leaves you — open
+tells you how to play it. The whole world is the `world.lux` it leaves you: open
 it, and the rooms, doors, and the torch in the cellar are all there in plain lux,
 yours to change. `lux learn crawl` walks through how one is built.
 
 ## Learning the language
 
 The reference travels inside the binary. `lux learn` opens a menu of short
-topics and guided lessons. Each topic is a one-screen card — `lux learn match`
+topics and guided lessons. Each topic is a one-screen card: `lux learn match`
 prints the idea, a runnable example, and an experiment to try; add `more` for
 the deeper why, the universal name for the concept, and where it goes in Rust,
 Swift, and Go. `lux learn basics` lays out the handful of shapes every
 procedural language shares, so the next language is mostly new spelling, and
 `lux learn tour` reads the whole thing top to bottom. Every example is real lux
 you can paste into a file and run. And when a program hits an error, the
-diagnostic points you at the topic that explains it — a non-exhaustive `match`
-ends with `help: run lux learn match` — so you learn the idea at the moment you
+diagnostic points you at the topic that explains it (a non-exhaustive `match`
+ends with `help: run lux learn match`), so you learn the idea at the moment you
 need it.
 
 ```
@@ -127,7 +127,7 @@ reference, the transpilers target it, and anywhere a translation behaves
 differently is a bug to fix. The suite is how those divergences get caught.
 `./check.sh` builds lux and runs everything against that fresh binary: the Rust
 test suite, then the conformance and flex corpora, which transpile a body of
-programs and diff each compiled translation against the interpreter — a divergence
+programs and diff each compiled translation against the interpreter. A divergence
 shows up here, or in a real program, and becomes the next patch. `./check.sh fast`
 runs just the build and the Rust tests for a tight loop. A leg whose compiler
 (`go`, `rustc`, `swiftc`) isn't installed is skipped, so the suite runs on
@@ -142,38 +142,38 @@ is. The language has no null: `Option<T>` and `Result<T, E>` carry an answer tha
 might not be there, and the outside world is modeled as those same two shapes, so
 fallible I/O is something you handle rather than a crash.
 
-Around that core sits how you learn it. `lux learn` is the built-in reference — a
+Around that core sits how you learn it. `lux learn` is the built-in reference: a
 two-level card-and-`more` system, cross-referenced from error messages, that also
 reads as guided lessons and a full tour. `lux magic` answers "how do I…?" with
 small working spells, each carrying a trail back to the topic that explains it.
 `lux crawl` drops a small text adventure whose whole world is one lux file you
-play by running and change by editing — with a tutorial-free fast track
+play by running and change by editing, with a tutorial-free fast track
 (`lux magic room`, `exit`, `thing`, `command`) for the tinkerer who would rather
 skip straight to changing it. `lux trace` narrates a running program line by
 line, for the bug that gives a wrong answer rather than an error. `lux editors
 highlighting` sets up syntax highlighting for whichever of GNOME Text Editor,
 Vim, Neovim, nano, or (on Windows) Notepad++ you already have — highlighting
 only, nothing that completes or corrects. And `lux update` fetches the latest
-release in place. For a program that wants lux inside it — a game whose rules are
-a lux file, a test harness — the `luxc` crate's `host` module loads a
+release in place. For a program that wants lux inside it (a game whose rules are
+a lux file, a test harness), the `luxc` crate's `host` module loads a
 declarations-only program and calls its functions with values: output is
 captured, the file system, shell, and input are out of reach, every call runs
 under a step budget and a size cap, and a host may offer functions of its own
 whose calls it reads back after each call.
 
 lux teaches from a point of view. It commits to no null, sum types with
-exhaustive `match`, and immutability by default — not as the only way to write
+exhaustive `match`, and immutability by default, not as the only way to write
 programs, but as the habits the strongest current languages are converging on,
 and ones easier to learn first than to bolt on later. That stand is the reason
 lux exists: a language with no view on how programs should be written would
 have nothing to teach.
 
-If you are weighing lux up rather than learning it — a parent or teacher deciding
-whether a language this small can carry a first year — [flex/](flex/) is written
+If you are weighing lux up rather than learning it (a parent or teacher deciding
+whether a language this small can carry a first year), [flex/](flex/) is written
 for you: a corpus of the programs a first course reaches for, each run on all four
 implementations, with a plain account of how far the language goes and exactly
 where it stops. [flex/CONVERT.md](flex/CONVERT.md) sets lux source beside the Rust,
-Swift, and Go it becomes — the graduation claim shown rather than asserted.
+Swift, and Go it becomes, the graduation claim shown rather than asserted.
 
 For the fuller history, see the [releases](https://github.com/anderix/lux/releases) and the scope notes at
 the bottom of [learn-lux.md](learn-lux.md).

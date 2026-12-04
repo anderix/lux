@@ -4,8 +4,8 @@ What the language can carry, and what the toolchain does when you lean on it.
 
 `conformance/` asks whether lux keeps its promise that one source behaves the same
 on three targets, and it gates: red there means something regressed. This directory
-asks a different question — what can you actually *write* in a language this small?
-— and the programs below are the answer. They are the ones a first course reaches
+asks a different question: what can you actually *write* in a language this small?
+The programs below are the answer. They are the ones a first course reaches
 for, each written the way lux wants it rather than the way the textbook prints it,
 and some of them stop early. Where they stop is a real part of what is here.
 
@@ -13,7 +13,7 @@ The directory does two things. The corpus documents what lux can carry, and it i
 read by someone weighing lux up: a parent, a teacher, anyone deciding whether a
 language this small can carry a first year, who would rather read working programs
 than a feature list. The probing finds bugs, and most of what it finds is not in the
-language at all — it is in what the compiler does that the interpreter doesn't, and
+language at all. It is in what the compiler does that the interpreter doesn't, and
 in the gap between what lux is and what lux says about itself.
 
 So read the tally at the bottom of a run carefully. A green corpus is a statement
@@ -30,11 +30,11 @@ Nothing in this directory is a tutorial.
 
 Each program runs through `lux run` and through its compiled Go, Rust, and Swift
 translations, and the four outputs are diffed. The interpreter is the reference.
-Every leg is built the way a learner would build it — `lux build` for Rust, a plain
-`go build` or `swiftc` for the other two, no optimization flags — because a corpus
+Every leg is built the way a learner would build it (`lux build` for Rust, a plain
+`go build` or `swiftc` for the other two, no optimization flags), because a corpus
 that tests a configuration nobody runs is measuring the wrong thing.
 Every program here is deterministic, because lux has no way to produce a random
-number and that is [deliberate](https://github.com/anderix/lux/issues/3) — so the
+number and that is [deliberate](https://github.com/anderix/lux/issues/3), so the
 comparison needs no seeding and no tolerance. Same bytes, or a failure.
 
 The run also counts warnings in the generated source, because agreeing on the answer
@@ -49,16 +49,16 @@ algorithms are ones you already know, so all that is new is the language.
 
 | program | what it shows |
 |---|---|
-| `fizzbuzz` | an enum and an exhaustive `match` replacing a ladder of ifs — add a case and lux refuses to run until it's handled |
+| `fizzbuzz` | an enum and an exhaustive `match` replacing a ladder of ifs: add a case and lux refuses to run until it's handled |
 | `fib` | recursion beside iteration, and the cost of the difference made visible |
 | `gcd` | the same algorithm written recursively and as a loop, plus `%` |
-| `sieve` | crossing out multiples in place — assignment into the middle of a row |
+| `sieve` | crossing out multiples in place: assignment into the middle of a row |
 | `collatz` | a `while` whose termination is an unsolved problem, said out loud |
 | `worklist` | a `for` walks the row as it was when the loop began, so a list that grows is walked in rounds |
 | `roman` | table-driven conversion, and why a function reaches only its own locals |
 
 **Sorting.** One shape throughout: a row goes in, a sorted row comes back.
-A parameter can't be changed, so each copies into a local `var` first — which
+A parameter can't be changed, so each copies into a local `var` first, which
 means the caller's row is never touched, and that's visible in the output.
 
 | program | what it shows |
@@ -76,15 +76,15 @@ are trying to decide whether it's a toy.
 | `binsearch` | `Option<int>` instead of returning -1 for "not found" |
 | `list` | a linked list over a recursive enum, empty case named `nil` on purpose |
 | `bst` | a search tree that sorts by its shape, and what an already-sorted input does to it |
-| `expr` | an expression tree whose division can fail, and a `Result` travelling up two levels |
+| `expr` | an expression tree whose division can fail, and a `Result` traveling up two levels |
 | `machine` | a vending machine where every state must answer every event |
 | `safe` | chaining two things that might be missing, without a null anywhere |
-| `regex` | Pike's matcher — a pattern parsed to a tree, compiled to instructions, and run as threads, where copied arrays defeat the textbook closure and then pay for themselves on group capture |
+| `regex` | Pike's matcher: a pattern parsed to a tree, compiled to instructions, and run as threads, where copied arrays defeat the textbook closure and then pay for themselves on group capture |
 | `stocktake` | `==` comparing compound values by what they hold, all the way down, and `<` refusing to |
 
 **Grids.** An array of arrays, which is the shape most of a first course's
-interesting problems arrive in. Nothing else in the repo uses one — `conformance`'s
-Life deliberately flattens its board to `y * w + x` — so this section is the
+interesting problems arrive in. Nothing else in the repo uses one (`conformance`'s
+Life deliberately flattens its board to `y * w + x`), so this section is the
 main exercise of `[[T]]` across the four implementations.
 
 | program | what it shows |
@@ -103,7 +103,7 @@ alike, and a pair of types that can't be described apart.
 | program | what it shows |
 |---|---|
 | `stats` | `int` and `float` refusing to mix, and why `total / count` is the wrong average |
-| `points` | structs — a row of them, and one holding a row — plus distances kept squared so they stay whole |
+| `points` | structs (a row of them, and one holding a row), plus distances kept squared so they stay whole |
 | `logic` | two enums that contain each other, which is what a syntax tree becomes past one node type |
 
 **Programs that do work.** Small filters that run in a pipe, exercising `args`,
@@ -112,15 +112,15 @@ line can come back empty.
 
 | program | what it shows |
 |---|---|
-| `catn` | `cat -n` — the smallest useful filter, and the read-until-empty loop |
+| `catn` | `cat -n`, the smallest useful filter, and the read-until-empty loop |
 | `head` | `args()`, `args()[0]` being the program itself, and a bad count that doesn't crash |
 | `wcl` | all three of `wc`'s columns, the third built from `split` and `replace` together |
-| `uniqc` | `uniq -c`, writable precisely because the real one only collapses adjacent runs |
+| `uniqc` | `uniq -c`, writable because the real one only collapses adjacent runs |
 | `hist` | a bar chart, scaling, and junk input counted rather than fatal |
 | `fields` | `split` keeping every empty field, and why a trustworthy count catches a ragged row |
 
 **The bridge out.** Every program above runs top to bottom, which is what lux does and
-what a first year needs. This one has a `main`, and it is the only one that does —
+what a first year needs. This one has a `main`, and it is the only one that does,
 because `main` is the last thing lux teaches, not the first, and a corpus that
 retrofitted it onto everything would misrepresent how the language is learned.
 
@@ -130,18 +130,18 @@ retrofitted it onto everything would misrepresent how the language is learned.
 
 It is written to be converted rather than read. Everything in it is arithmetic,
 strings, and calling a function, so the Rust and Go that come back are the same four
-functions in the same order with `main` in the same place — plus exactly one thing the
+functions in the same order with `main` in the same place, plus exactly one thing the
 program didn't ask for, a four-line division guard, because `celsius * 9 / 5` could
 divide by zero and lux promised a sentence about that rather than a crash. That is a
 more useful picture of graduation than an empty one: you leave with a short list of
 what the language was doing for you, and now you can read all of it.
 
-Swift is the cousin already across — its top level is the entry point, like
-lux's — so `main` there becomes an ordinary function and a call to it. Which is why the
+Swift is the cousin already across (its top level is the entry point, like
+lux's), so `main` there becomes an ordinary function and a call to it. Which is why the
 bridge is Rust's and Go's.
 
 **The one that ships.** Everything above was written for this directory. `keep` was
-not — it is the world `lux crawl` writes out, it lives in
+not: it is the world `lux crawl` writes out, it lives in
 [`examples/`](../examples/keep.lux), and it is the program most people who try lux run
 first. It is tested here because being the highest-traffic program lux ships is a
 reason to check it more often than the rest, not less.
@@ -151,7 +151,7 @@ reason to check it more often than the rest, not less.
 | `keep` | a whole game as `step(world, cmd) -> World`, replayable by folding the same commands again |
 
 The harness walks it to the chamber and out, which covers the ending
-and the file it writes on the way — and passes through the chamber twice, so one run
+and the file it writes on the way, and passes through the chamber twice, so one run
 takes both branches of "is there a copy already?" That only works because every leg
 runs in its own empty directory; a shared one would have the first leg's side effect
 show up as the second leg's failure.
@@ -159,13 +159,13 @@ show up as the second leg's failure.
 ## What it becomes
 
 [CONVERT.md](CONVERT.md) puts a handful of these beside the Rust, Swift, and Go that
-`lux convert` makes of them — a recursive type, a value that might be missing, a
+`lux convert` makes of them: a recursive type, a value that might be missing, a
 value that might fail, and a copy that stays a copy. It is the graduation argument
 in the only form that actually carries it, which is four columns rather than a
 paragraph. `./convert.sh` regenerates the full translations if you would rather read
 whole files.
 
-Its last section does the same for the keep, one seam at a time — the world that
+Its last section does the same for the keep, one seam at a time: the world that
 replaces itself, the borrow lux chose for you, two ways to be empty, and a file that
 might already be there. Those are the seams a transition guide wants, and they carry
 stable headings so a guide can point at one rather than working out which lines matter.
@@ -179,8 +179,8 @@ The walls are not all the same kind, and treating them as one list would
 misrepresent the language in its own favor.
 
 **Deliberate, and staying that way.** There is no randomness, because lux's central
-idea is that state is a value you can watch — `step(world, cmd) -> World`,
-replayable by folding the same commands again — and a hidden die roll breaks that on
+idea is that state is a value you can watch (`step(world, cmd) -> World`,
+replayable by folding the same commands again), and a hidden die roll breaks that on
 the first throw. A `Result` cannot be stored in a variable or handed to `print`, and
 cannot be a parameter either; it is handled where it is produced or returned for the
 caller to face, which is what keeps one source crossing three targets. There are no
@@ -194,7 +194,7 @@ every program in this directory is deliberately main-free because that is how lu
 itself teaches.
 
 **A seam rather than a wall.** One place the four implementations knowingly differ.
-`lux run` refuses to order a NaN — `cannot compare with NaN` — because IEEE's answer,
+`lux run` refuses to order a NaN (`cannot compare with NaN`) because IEEE's answer,
 that every comparison with a NaN is false, is a wrong answer wearing a right one's
 clothes. The compiled targets give IEEE's answer. Everything else about a non-finite
 float agrees: `inf`, `-inf` and `NaN` print the same on all four, and `int()` of one
@@ -215,7 +215,7 @@ Two built-ins do one job between them, and the corpus agrees with `wc` on all th
 columns. Every wall recorded here is a claim about the language as it stands, not
 a permanent feature of it.
 
-**Smaller edges.** A function sees only its parameters and its own locals — there
+**Smaller edges.** A function sees only its parameters and its own locals. There
 are no globals to reach up for, which is why `roman` keeps its tables inside the
 function that walks them. There is no `break`, so a loop keeps its own answer to
 "am I done?", which is a fair description of what `break` does anywhere. `+=` on an
@@ -225,8 +225,7 @@ which `queens` uses to delete the undo step from backtracking and `regex` meets 
 the other side: the recursive walk that marks a shared visited-set cannot work,
 because the marks are made in the copy, so it keeps an explicit stack in an array
 that only ever grows with a height index standing in for removal. A float literal has
-no exponent form —
-`1.0e10` doesn't parse — which `stats` never needs but is worth knowing before you
+no exponent form (`1.0e10` doesn't parse), which `stats` never needs but is worth knowing before you
 reach for it.
 
 ## How it finds things
@@ -272,7 +271,7 @@ needs its quotations tested.
 
 ## The rules
 
-**A divergence means the target is wrong — until someone argues otherwise, in
+**A divergence means the target is wrong until someone argues otherwise, in
 writing.** The interpreter defines the language. When a translation disagrees, the
 translation is fixed; a program is never edited to make a backend pass, and if a fix
 would need the corpus changed, the fix is wrong. That has decided every finding here
