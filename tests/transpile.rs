@@ -198,11 +198,56 @@ fn swift_evaluates_a_script_return_value_once_before_stopping() {
 }
 
 #[test]
-fn swift_runs_a_script_return_of_a_match_that_only_prints() {
-    let src = "func pick(n: int) -> Option<int> {\n    if n > 0 {\n        return some(n)\n    }\n    return none\n}\nreturn match pick(3) {\n    some(let n) => print(n)\n    none => print(\"no\")\n}\n";
-    if let Some(run) = build_run("return_match", "swift", src) {
-        assert!(run.status.success());
-        assert_eq!(run.stdout, b"3\n");
+fn a_script_return_runs_its_value_and_discards_it_everywhere() {
+    let answer = "func answer() -> int {\n    print(\"called\")\n    return 42\n}\n";
+    let pick = "func pick(n: int) -> Option<int> {\n    if n > 0 {\n        return some(n)\n    }\n    return none\n}\n";
+    let get = "func get(n: int) -> Result<int, string> {\n    print(\"got\")\n    if n > 0 {\n        return ok(n)\n    }\n    return err(\"low\")\n}\n";
+    let cases = [
+        (
+            "wrapped",
+            format!("{answer}return ok(answer())\n"),
+            "called\n",
+        ),
+        ("result", format!("{get}return get(1)\n"), "got\n"),
+        ("untyped", "print(1)\nreturn [none]\n".to_string(), "1\n"),
+        ("unit", "return print(1)\n".to_string(), "1\n"),
+        (
+            "wide_int_in_a_loop",
+            "for i in 0..4 {\n    if i == 2 {\n        return 3000000000\n    }\n    print(i)\n}\n"
+                .to_string(),
+            "0\n1\n",
+        ),
+        (
+            "match_value",
+            format!(
+                "{pick}print(1)\nreturn match pick(3) {{\n    some(let n) => n\n    none => 0\n}}\n"
+            ),
+            "1\n",
+        ),
+        (
+            "match_mixed",
+            format!(
+                "{pick}print(1)\nreturn match pick(3) {{\n    some(let n) => ok(n)\n    none => err(\"none\")\n}}\n"
+            ),
+            "1\n",
+        ),
+        (
+            "match_array",
+            format!(
+                "{pick}print(1)\nreturn match pick(3) {{\n    some(let n) => [n]\n    none => []\n}}\n"
+            ),
+            "1\n",
+        ),
+        (
+            "match_print",
+            format!(
+                "{pick}return match pick(3) {{\n    some(let n) => print(n)\n    none => print(\"no\")\n}}\n"
+            ),
+            "3\n",
+        ),
+    ];
+    for (tag, src, expected) in &cases {
+        assert_prints_everywhere(src, &format!("script_return_{tag}"), expected);
     }
 }
 

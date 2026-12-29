@@ -60,6 +60,18 @@ impl Ty {
         }
     }
 
+    /// This type with `Unit` wherever inference found nothing, for a target that
+    /// won't compile a value whose type is left open.
+    fn or_unit(&self) -> Ty {
+        match self {
+            Ty::Unknown => Ty::Unit,
+            Ty::Array(t) => Ty::Array(Box::new(t.or_unit())),
+            Ty::Option(t) => Ty::Option(Box::new(t.or_unit())),
+            Ty::Result(a, b) => Ty::Result(Box::new(a.or_unit()), Box::new(b.or_unit())),
+            _ => self.clone(),
+        }
+    }
+
     /// Does this type involve `int`? lux's `int` is 64-bit, but a bare Rust
     /// integer literal defaults to `i32`, so the Rust backend annotates any
     /// binding whose type involves an int to keep the two from drifting apart.
@@ -688,6 +700,18 @@ fn is_place(e: &Expr, t: &Types) -> bool {
         Expr::Ident(n, _) => n != "none" || t.in_scope("none"),
         Expr::Field { .. } | Expr::Index { .. } => true,
         _ => false,
+    }
+}
+
+/// What a discarded value still has to run. An `Option` or `Result` constructor
+/// needs only its argument's effects, and on its own it leaves the other half of
+/// the type with nothing to infer it from.
+fn without_constructors(value: &Expr) -> &Expr {
+    match value {
+        Expr::Call { name, args, .. } if matches!(name.as_str(), "some" | "ok" | "err") => {
+            without_constructors(&args[0])
+        }
+        _ => value,
     }
 }
 

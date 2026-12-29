@@ -13,6 +13,7 @@ use crate::ast::*;
 use super::{
     Ty, Types, bin_prec, dodge_type_name, escape, expr_mentions, format_float, indent, is_place,
     mutated_roots, op_str, rust_ident, stmts_mention, to_pascal, to_snake, ty_from_ann,
+    without_constructors,
 };
 
 struct Gen {
@@ -36,6 +37,7 @@ struct Gen {
     /// Names ever mutated in the program, so a `var` that's only ever read binds
     /// immutably and doesn't draw Rust's "does not need to be mutable" warning.
     mutated: std::collections::HashSet<String>,
+    in_function: bool,
     /// The `var name: T` declarations (no starting value) that Rust can prove are
     /// assigned before they're read, keyed by span, so they defer their value
     /// (`let name: T;`) instead of taking an injected zero that would warn (#69).
@@ -270,6 +272,7 @@ pub fn to_rust(program: &[Stmt]) -> String {
         uses_run: false,
         boxed: Vec::new(),
         mutated: mutated_roots(program),
+        in_function: false,
         deferred_init,
         deferred_mut,
         uses_lux_show: false,
@@ -924,7 +927,9 @@ impl Gen {
         if name == "main" {
             self.emit_sigpipe_default();
         }
+        let was_in_function = std::mem::replace(&mut self.in_function, true);
         self.emit_stmts(body);
+        self.in_function = was_in_function;
         self.t.pop_scope();
         self.ref_params = saved_refs;
         self.mutated = saved_mutated;
@@ -990,6 +995,13 @@ impl Gen {
             Stmt::Assign {
                 target, op, value, ..
             } => self.emit_assign(target, *op, value),
+            // The generated `main` returns nothing, so a script's return value is
+            // run for its effects and discarded, as in the interpreter.
+            Stmt::Return { value: Some(v), .. } if !self.in_function => {
+                let discarded = self.discard(v);
+                self.line(format!("{};", discarded));
+                self.line("return;".into());
+            }
             Stmt::Return { value, .. } => match value {
                 // A returned value flows out of the function like any other value,
                 // so it copies a non-Copy place the same way a binding or a call
@@ -1038,6 +1050,25 @@ impl Gen {
     }
 
     /// A block that owns its own scope, indented one level.
+    /// A value run only for its effects. A match discards inside each arm, since
+    /// its arms can leave different parts of the type open (`ok(n)`, `err(why)`).
+    fn discard(&mut self, value: &Expr) -> String {
+        let value = without_constructors(value);
+        if let Expr::Match {
+            scrutinee, arms, ..
+        } = value
+        {
+            return self.emit_match(scrutinee, arms, true);
+        }
+        let ty = self.t.type_of(value);
+        let expr = self.emit_expr(value);
+        match ty {
+            Ty::Unit => expr,
+            Ty::Unknown => format!("let _ = {}", expr),
+            _ => format!("let _: {} = {}", ty_text(&ty.or_unit()), expr),
+        }
+    }
+
     fn block(&mut self, body: &[Stmt]) {
         self.indent += 1;
         self.t.push_scope();
@@ -1419,7 +1450,7 @@ impl Gen {
             }
             Expr::Match {
                 scrutinee, arms, ..
-            } => self.emit_match(scrutinee, arms),
+            } => self.emit_match(scrutinee, arms, false),
         }
     }
 
@@ -1758,7 +1789,7 @@ impl Gen {
         }
     }
 
-    fn emit_match(&mut self, scrutinee: &Expr, arms: &[MatchArm]) -> String {
+    fn emit_match(&mut self, scrutinee: &Expr, arms: &[MatchArm], discard: bool) -> String {
         let base = self.indent;
         let ind = indent(base);
         let ind1 = indent(base + 1);
@@ -1792,7 +1823,17 @@ impl Gen {
             self.boxed.extend(captures);
             // Arm bodies sit one level in, so a nested match nests cleanly.
             self.indent = base + 1;
-            let body = self.emit_expr(&arm.body);
+            let body = if discard {
+                let discarded = self.discard(&arm.body);
+                // A `let` is a statement, so as an arm it needs a block.
+                if discarded.starts_with("let ") {
+                    format!("{{ {}; }}", discarded)
+                } else {
+                    discarded
+                }
+            } else {
+                self.emit_expr(&arm.body)
+            };
             self.indent = base;
             self.boxed.truncate(mark);
             self.t.pop_scope();

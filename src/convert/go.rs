@@ -23,7 +23,7 @@ use crate::ast::*;
 
 use super::{
     Ty, Types, bin_prec, escape, expr_mentions, format_float, go_ident, is_place, op_str,
-    stmts_mention, to_pascal, ty_from_ann,
+    stmts_mention, to_pascal, ty_from_ann, without_constructors,
 };
 
 use std::collections::HashSet;
@@ -790,6 +790,22 @@ impl Gen {
         self.indent -= 1;
     }
 
+    fn discard(&mut self, value: &Expr) {
+        let value = without_constructors(value);
+        if self.is_bare_none(value) {
+            return;
+        }
+        let ty = self.t.type_of(value);
+        let expr = self.emit_expr(value);
+        self.line(match ty {
+            Ty::Unit => expr,
+            // A `Result` is Go's `(value, error)` pair, or the error alone when
+            // success has no value.
+            Ty::Result(ok, _) if *ok != Ty::Unit => format!("_, _ = {}", expr),
+            _ => format!("_ = {}", expr),
+        });
+    }
+
     fn emit_return(&mut self, value: Option<&Expr>) {
         let Some(v) = value else {
             self.line("return".into());
@@ -821,6 +837,14 @@ impl Gen {
         } = v
         {
             self.emit_match(scrutinee, arms, true);
+            return;
+        }
+        // Only a script can return a value with no return type to match. The
+        // generated `main` returns nothing, so the value is run for its effects
+        // and discarded, as in the interpreter.
+        if self.ret.is_none() {
+            self.discard(v);
+            self.line("return".into());
             return;
         }
         // Type the returned value against the function's return type, so an empty
@@ -1652,8 +1676,9 @@ impl Gen {
             Expr::Match {
                 scrutinee, arms, ..
             } => {
-                let rt = self.ty_text(&self.t.type_of(e));
-                let body = self.match_to_string(scrutinee, arms);
+                let ty = self.t.type_of(e);
+                let rt = self.ty_text(&ty);
+                let body = self.match_to_string(scrutinee, arms, ty);
                 let mut close = String::new();
                 for _ in 0..self.indent {
                     close.push('\t');
@@ -1663,11 +1688,15 @@ impl Gen {
         }
     }
 
-    fn match_to_string(&mut self, scrutinee: &Expr, arms: &[MatchArm]) -> String {
+    /// The closure's arms return from the closure, so they answer to its type and
+    /// not to the enclosing function's.
+    fn match_to_string(&mut self, scrutinee: &Expr, arms: &[MatchArm], ty: Ty) -> String {
         let saved = std::mem::take(&mut self.out);
+        let saved_ret = self.ret.replace(ty);
         self.indent += 1;
         self.emit_match(scrutinee, arms, true);
         self.indent -= 1;
+        self.ret = saved_ret;
         std::mem::replace(&mut self.out, saved)
     }
 

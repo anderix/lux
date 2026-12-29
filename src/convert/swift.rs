@@ -18,7 +18,16 @@ use crate::ast::*;
 use super::{
     Ty, Types, bin_prec, dodge_type_name, escape, expr_mentions, format_float, indent,
     mutated_roots, op_str, stmts_mention, swift_case, swift_ident, ty_from_ann,
+    without_constructors,
 };
+
+/// What a `switch` does with the value of the arm it takes.
+#[derive(Clone, Copy)]
+enum ArmUse {
+    Run,
+    Return,
+    Discard,
+}
 
 struct Gen {
     t: Types,
@@ -712,7 +721,7 @@ impl Gen {
                 // `return match ...` becomes a switch whose arms each return.
                 Some(Expr::Match {
                     scrutinee, arms, ..
-                }) => self.emit_switch(scrutinee, arms, true),
+                }) => self.emit_switch(scrutinee, arms, ArmUse::Return),
                 Some(v) => {
                     let e = self.emit_expr(v);
                     self.line(format!("return {}", e));
@@ -736,7 +745,7 @@ impl Gen {
             } => self.emit_for(var, iter, body),
             Stmt::Expr(Expr::Match {
                 scrutinee, arms, ..
-            }) => self.emit_switch(scrutinee, arms, false),
+            }) => self.emit_switch(scrutinee, arms, ArmUse::Run),
             Stmt::Expr(e) => {
                 let s = self.emit_expr(e);
                 self.line(s);
@@ -752,26 +761,18 @@ impl Gen {
         }
     }
 
-    /// A discarded constructor needs only its argument's effects. There is no
-    /// function return type to supply the other half of `Result` here.
     fn discard(&mut self, value: &Expr) {
-        if let Expr::Call { name, args, .. } = value
-            && matches!(name.as_str(), "some" | "ok" | "err")
-        {
-            self.discard(&args[0]);
-            return;
-        }
-        let ty = self.t.type_of(value);
-        // As an expression a match is a closure, which can't begin a top-level
-        // statement; with no value to discard, a plain switch runs its arms.
+        let value = without_constructors(value);
+        // A match discards inside each arm, since its arms can leave different parts
+        // of the type open (`ok(n)`, `err(why)`).
         if let Expr::Match {
             scrutinee, arms, ..
         } = value
-            && ty == Ty::Unit
         {
-            self.emit_switch(scrutinee, arms, false);
+            self.emit_switch(scrutinee, arms, ArmUse::Discard);
             return;
         }
+        let ty = self.t.type_of(value);
         let expr = self.emit_expr(value);
         match ty {
             Ty::Unit => self.line(expr),
@@ -953,7 +954,7 @@ impl Gen {
     /// Emit a `match` as a `switch`. In return position each arm's body becomes
     /// a `return`, with nested matches recursing the same way; in statement
     /// position each body runs for its effect.
-    fn emit_switch(&mut self, scrutinee: &Expr, arms: &[MatchArm], ret: bool) {
+    fn emit_switch(&mut self, scrutinee: &Expr, arms: &[MatchArm], arm_use: ArmUse) {
         let st = self.t.type_of(scrutinee);
         let s = self.emit_expr(scrutinee);
         self.line(format!("switch {} {{", s));
@@ -963,14 +964,22 @@ impl Gen {
             self.indent += 1;
             self.t.push_scope();
             self.declare_bindings(&arm.pattern, &st);
-            match &arm.body {
+            match (arm_use, &arm.body) {
+                (ArmUse::Discard, body) => self.discard(body),
                 // A nested match in a returning arm returns from inside.
-                Expr::Match {
-                    scrutinee, arms, ..
-                } if ret => self.emit_switch(scrutinee, arms, true),
-                body => {
+                (
+                    ArmUse::Return,
+                    Expr::Match {
+                        scrutinee, arms, ..
+                    },
+                ) => self.emit_switch(scrutinee, arms, arm_use),
+                (ArmUse::Return, body) => {
                     let e = self.emit_expr(body);
-                    self.line(if ret { format!("return {}", e) } else { e });
+                    self.line(format!("return {}", e));
+                }
+                (ArmUse::Run, body) => {
+                    let e = self.emit_expr(body);
+                    self.line(e);
                 }
             }
             self.t.pop_scope();
@@ -1217,7 +1226,7 @@ impl Gen {
     fn switch_to_string(&mut self, scrutinee: &Expr, arms: &[MatchArm]) -> String {
         let saved = std::mem::take(&mut self.out);
         self.indent += 1;
-        self.emit_switch(scrutinee, arms, true);
+        self.emit_switch(scrutinee, arms, ArmUse::Return);
         self.indent -= 1;
         std::mem::replace(&mut self.out, saved)
     }
