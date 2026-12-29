@@ -170,6 +170,19 @@ fn swift_distinguishes_a_script_return_from_a_function_return() {
 }
 
 #[test]
+fn a_bare_return_leaves_the_next_line_alone_everywhere() {
+    let src = "func greet() {\n    print(\"hi\")\n    return\n    print(\"never\")\n}\ngreet()\nprint(\"a\")\nreturn // done\nprint(\"b\")\n";
+    // Rust rightly warns that the code after a `return` is unreachable, so this
+    // checks what each build prints rather than that it compiles warning-clean.
+    for backend in ["rust", "go", "swift"] {
+        if let Some(run) = build_run("bare_return", backend, src) {
+            assert!(run.status.success(), "{backend}");
+            assert_eq!(run.stdout, b"hi\na\n", "{backend}");
+        }
+    }
+}
+
+#[test]
 fn swift_evaluates_a_script_return_value_once_before_stopping() {
     let src = "func answer() -> int {\n    print(\"called\")\n    return 42\n}\nreturn ok(answer())\nprint(\"never\")\n";
     let program = parser::parse(lexer::lex(src).unwrap()).unwrap();

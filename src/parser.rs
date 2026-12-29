@@ -366,8 +366,8 @@ impl Parser {
     fn return_stmt(&mut self) -> Result<Stmt, LuxError> {
         let start = self.span();
         self.advance(); // return
-        // A bare `return` is one that ends its block; anything else is a value.
-        if matches!(self.peek_tok(), Tok::RBrace | Tok::Eof) {
+        // A value starts on the same line as its `return`.
+        if self.peek().starts_line || matches!(self.peek_tok(), Tok::RBrace | Tok::Eof) {
             Ok(Stmt::Return {
                 value: None,
                 span: start,

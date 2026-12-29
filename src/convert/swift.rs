@@ -647,11 +647,13 @@ impl Gen {
 
     // --- statements --------------------------------------------------------
 
-    // Swift warns about code after an unconditional exit, including inside a loop.
+    // Code after an unconditional return is dropped: Swift would take an expression
+    // on the line after a bare `return` as its value and run it, and warns about the
+    // rest as unreachable.
     fn emit_stmts<'a>(&mut self, body: impl IntoIterator<Item = &'a Stmt>) {
         for stmt in body {
             self.emit_stmt(stmt);
-            if !self.in_function && super::typeck::stmt_always_returns(stmt) {
+            if super::typeck::stmt_always_returns(stmt) {
                 break;
             }
         }

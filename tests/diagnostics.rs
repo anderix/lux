@@ -42,6 +42,16 @@ fn runs_ok(tag: &str, src: &str) {
 }
 
 #[test]
+fn a_return_value_on_the_next_line_is_refused_with_the_fix() {
+    let err = err_of(
+        "returnnextline",
+        "func f() -> int {\n    return\n    42\n}\nprint(f())\n",
+    );
+    assert!(err.contains("ended without returning a value"), "{err}");
+    assert!(err.contains("same line as `return`"), "{err}");
+}
+
+#[test]
 fn an_empty_struct_is_refused_with_a_pointer_to_enums() {
     // A struct with no fields can't be built (`Name()` reads as a call), so it's
     // caught at the declaration, and the message points at the enum, which is how

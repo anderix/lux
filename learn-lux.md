@@ -398,7 +398,8 @@ values as *parameters*, and hand back a *return value*. You must specify the
 type of each parameter and return value.
 
 To define a function, write `func name(p: type) -> type { ... }`. Call it by name when you need to use it. A function
-may call itself, a process known as recursion.
+may call itself, a process known as recursion. A `return` hands back the value written after it on the same
+line; with nothing after it, it ends the function.
 
 ```lux
 func factorial(n: int) -> int {

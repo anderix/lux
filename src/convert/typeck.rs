@@ -229,6 +229,7 @@ impl Checker {
                         ),
                         *span,
                     )
+                    .with_note("put the value on the same line as `return`")
                     .with_learn("functions", "a `-> type` is a promise to hand that back")),
                     (None, None) => Ok(()),
                 }
