@@ -784,3 +784,177 @@ fn a_type_named_for_a_target_primitive_is_refused_on_every_leg() {
         "struct Score {\n    v: int\n}\nprint(string(Score(v: 7).v))\n",
     );
 }
+
+/// A name error must be reported before running or emitting any of the program.
+fn name_error(tag: &str, command: &[&str], src: &str, expected: &str) -> String {
+    let path = std::env::temp_dir().join(format!("lux-name-{}-{tag}.lux", std::process::id()));
+    std::fs::write(&path, src).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_lux"))
+        .args(command)
+        .arg(&path)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_file(&path);
+    let err = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert_eq!(out.status.code(), Some(1), "{tag}: {err}");
+    assert!(out.stdout.is_empty(), "{tag}: emitted {:?}", out.stdout);
+    assert!(err.contains(expected), "{tag}: {err}");
+    assert!(
+        err.contains(".lux:"),
+        "{tag}: should point to lux source: {err}"
+    );
+    err
+}
+
+#[test]
+fn undefined_names_in_unexecuted_branches() {
+    let call = "func shout(text: string) -> string { return text + \"!\" }\nlet score = 75\nif score > 100 { print(shuot(\"impossible\")) }\nprint(shout(\"done\"))\n";
+    let err = name_error("branch-call", &["run"], call, "unknown function `shuot`");
+    assert!(err.contains("did you mean `shout`?"), "{err}");
+    name_error(
+        "branch-value",
+        &["run"],
+        "let score = 75\nif score > 100 { print(scroe) }\nprint(\"done\")\n",
+        "`scroe` is not defined",
+    );
+}
+
+#[test]
+fn undefined_names_in_uncalled_functions() {
+    for (tag, body, expected) in [
+        ("unused-value", "print(scroe)", "`scroe` is not defined"),
+        (
+            "unused-call",
+            "print(shuot(\"no\"))",
+            "unknown function `shuot`",
+        ),
+    ] {
+        let src = format!("func unused() {{ {body} }}\nprint(\"done\")\n");
+        name_error(tag, &["run"], &src, expected);
+    }
+}
+
+#[test]
+fn undefined_names_in_loops_with_no_iterations() {
+    for (tag, body, expected) in [
+        ("while-value", "print(scroe)", "`scroe` is not defined"),
+        (
+            "while-call",
+            "print(shuot(\"no\"))",
+            "unknown function `shuot`",
+        ),
+    ] {
+        let src = format!("while false {{ {body} }}\nprint(\"done\")\n");
+        name_error(tag, &["run"], &src, expected);
+    }
+    name_error(
+        "for-value",
+        &["run"],
+        "for i in 0..0 { print(scroe) }\nprint(\"done\")\n",
+        "`scroe` is not defined",
+    );
+}
+
+#[test]
+fn undefined_names_stop_output_before_run_or_trace() {
+    let src = "print(\"first\")\nprint(scroe)\n";
+    for command in ["run", "trace"] {
+        let err = name_error(command, &[command], src, "`scroe` is not defined");
+        assert!(err.contains("declare it with let or var"), "{err}");
+        assert!(err.contains(".lux:2:7"), "{err}");
+        assert!(!err.contains("tracing "), "{err}");
+    }
+    name_error(
+        "call-before-output",
+        &["run"],
+        "print(\"first\")\nprint(shuot(\"second\"))\n",
+        "unknown function `shuot`",
+    );
+}
+
+#[test]
+fn undefined_names_are_reported_in_lux_before_build_or_convert() {
+    let src = "let score = 75\nif score > 100 { print(scroe) }\nprint(\"done\")\n";
+    for command in [
+        &["build"][..],
+        &["convert", "rust"],
+        &["convert", "go"],
+        &["convert", "swift"],
+    ] {
+        let tag = command.join("-");
+        let err = name_error(&tag, command, src, "`scroe` is not defined");
+        assert!(!err.contains("error[E0425]"), "{err}");
+    }
+}
+
+#[test]
+fn undefined_names_respect_lexical_scope_and_assignment_places() {
+    for (tag, src, name) in [
+        (
+            "later",
+            "print(\"first\")\nprint(later)\nlet later = 5\n",
+            "later",
+        ),
+        (
+            "out-of-block",
+            "if true { let value = 1 }\nprint(value)\n",
+            "value",
+        ),
+        (
+            "dead-assignment",
+            "if false { lost = 1 }\nprint(\"done\")\n",
+            "lost",
+        ),
+        (
+            "index",
+            "var xs = [1]\nif false { xs[index] = 2 }\nprint(xs)\n",
+            "index",
+        ),
+        (
+            "short-circuit",
+            "if false && missing { print(\"bad\") }\nprint(\"done\")\n",
+            "missing",
+        ),
+        (
+            "field",
+            "if false { print(missing.value) }\nprint(\"done\")\n",
+            "missing",
+        ),
+    ] {
+        name_error(tag, &["run"], src, &format!("`{name}` is not defined"));
+    }
+}
+
+#[test]
+fn name_resolution_accepts_forward_functions_parameters_and_block_bindings() {
+    // The same name may be used as a parameter in a fresh function scope. Match
+    // captures, loop variables, enum cases, and bare none are all valid values.
+    runs_ok(
+        "name-resolution-valid",
+        "enum Color { red named(label: string) }\nstruct Counter { value: int }\nlet seed = 3\nprint(outer(seed))\nfunc outer(seed: int) -> int {\n var total = seed\n for i in 0..2 { total += i }\n let maybe: Option<int> = some(total)\n return match maybe { some(let n) => n none => 0 }\n}\nlet counter = Counter(value: 7)\nprint(counter.value)\nprint(Color.red)\nlet absent: Option<int> = none\nprint(match absent { some(let n) => n none => 0 })\n",
+    );
+}
+
+#[test]
+fn name_resolution_accepts_builtin_enum_cases() {
+    // Like a user enum case, the built-in enum's qualified name is field
+    // syntax, not an undefined value. The built-in types are not themselves
+    // values, and Output is a struct rather than an enum.
+    runs_ok(
+        "builtin-enum-cases",
+        "print(Option.none)\nprint(Option.some)\nprint(match Result.ok { ok => 1 err => 2 })\nprint(match Result.err { ok => 1 err => 2 })\n",
+    );
+    name_error(
+        "bare-option",
+        &["run"],
+        "print(Option)\n",
+        "`Option` is not defined",
+    );
+    name_error(
+        "bare-output-field",
+        &["run"],
+        "print(Output.status)\n",
+        "`Output` is not defined",
+    );
+}

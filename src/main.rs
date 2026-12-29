@@ -847,6 +847,12 @@ fn load(path: &str) -> (String, Vec<lux::ast::Stmt>) {
         diagnostic::report(path, &source, &err);
         exit(1);
     }
+    // Resolve names even in code that never runs. The CLI reports the source
+    // error before executing or translating any part of the program.
+    if let Err(err) = check::check_cli_references(&program) {
+        diagnostic::report(path, &source, &err);
+        exit(1);
+    }
     (source, program)
 }
 
