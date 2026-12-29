@@ -185,6 +185,15 @@ fn swift_evaluates_a_script_return_value_once_before_stopping() {
 }
 
 #[test]
+fn swift_runs_a_script_return_of_a_match_that_only_prints() {
+    let src = "func pick(n: int) -> Option<int> {\n    if n > 0 {\n        return some(n)\n    }\n    return none\n}\nreturn match pick(3) {\n    some(let n) => print(n)\n    none => print(\"no\")\n}\n";
+    if let Some(run) = build_run("return_match", "swift", src) {
+        assert!(run.status.success());
+        assert_eq!(run.stdout, b"3\n");
+    }
+}
+
+#[test]
 fn swift_can_discard_an_untyped_return_even_with_a_local_named_foundation() {
     let src = "let Foundation = 1\nlet exit = 2\nprint(Foundation + exit)\nreturn none\n";
     if let Some(run) = build_run("return_none", "swift", src) {

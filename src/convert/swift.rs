@@ -760,6 +760,16 @@ impl Gen {
             return;
         }
         let ty = self.t.type_of(value);
+        // As an expression a match is a closure, which can't begin a top-level
+        // statement; with no value to discard, a plain switch runs its arms.
+        if let Expr::Match {
+            scrutinee, arms, ..
+        } = value
+            && ty == Ty::Unit
+        {
+            self.emit_switch(scrutinee, arms, false);
+            return;
+        }
         let expr = self.emit_expr(value);
         match ty {
             Ty::Unit => self.line(expr),
