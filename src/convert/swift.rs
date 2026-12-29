@@ -24,6 +24,8 @@ struct Gen {
     t: Types,
     out: String,
     indent: usize,
+    in_function: bool,
+    uses_exit: bool,
     /// The outside-world helpers, emitted only when used. Swift reads files by
     /// throwing, so each wraps a `do`/`catch` back into the `Result` lux uses.
     uses_read_file: bool,
@@ -92,6 +94,8 @@ pub fn to_swift(program: &[Stmt]) -> String {
         t: Types::new(program),
         out: String::new(),
         indent: 0,
+        in_function: false,
+        uses_exit: false,
         uses_read_file: false,
         uses_write_file: false,
         uses_eprint: false,
@@ -138,14 +142,12 @@ pub fn to_swift(program: &[Stmt]) -> String {
     // Swift's top level is the program's entry point, and global functions and
     // types are visible regardless of order, so the statements run as written.
     g.t.push_scope();
-    for stmt in program {
-        if !matches!(
-            stmt,
+    g.emit_stmts(program.iter().filter(|s| {
+        !matches!(
+            s,
             Stmt::Struct { .. } | Stmt::Enum { .. } | Stmt::Func { .. }
-        ) {
-            g.emit_stmt(stmt);
-        }
-    }
+        )
+    }));
     g.t.pop_scope();
 
     // A user `func main` is emitted like any function, then run by one top-level
@@ -224,8 +226,8 @@ impl Gen {
             || self.uses_run;
 
         let mut head = String::new();
-        if uses_io {
-            // Foundation supplies the file reading/writing and the stderr handle.
+        if uses_io || self.uses_exit {
+            // Foundation supplies file I/O, the stderr handle and exit.
             head.push_str("import Foundation\n\n");
         }
         // luxShow renders a float inside an array through luxFloat, so printing a
@@ -633,9 +635,9 @@ impl Gen {
         // scope alone: another function's mutated `out` must not force this one's
         // `out` to `var`. Swap in this body's set, restore on exit.
         let saved_mutated = std::mem::replace(&mut self.mutated, mutated_roots(body));
-        for stmt in body {
-            self.emit_stmt(stmt);
-        }
+        let was_in_function = std::mem::replace(&mut self.in_function, true);
+        self.emit_stmts(body);
+        self.in_function = was_in_function;
         self.mutated = saved_mutated;
         self.t.pop_scope();
         self.indent -= 1;
@@ -644,6 +646,16 @@ impl Gen {
     }
 
     // --- statements --------------------------------------------------------
+
+    // Swift warns about code after an unconditional exit, including inside a loop.
+    fn emit_stmts<'a>(&mut self, body: impl IntoIterator<Item = &'a Stmt>) {
+        for stmt in body {
+            self.emit_stmt(stmt);
+            if !self.in_function && super::typeck::stmt_always_returns(stmt) {
+                break;
+            }
+        }
+    }
 
     fn emit_stmt(&mut self, stmt: &Stmt) {
         match stmt {
@@ -685,6 +697,15 @@ impl Gen {
             Stmt::Assign {
                 target, op, value, ..
             } => self.emit_assign(target, *op, value),
+            // A script return ends the program, even inside a loop. As in the
+            // interpreter, evaluate its expression and discard the result.
+            Stmt::Return { value, .. } if !self.in_function => {
+                if let Some(v) = value {
+                    self.discard(v);
+                }
+                self.uses_exit = true;
+                self.line("Foundation.exit(0)".into());
+            }
             Stmt::Return { value, .. } => match value {
                 // `return match ...` becomes a switch whose arms each return.
                 Some(Expr::Match {
@@ -729,12 +750,29 @@ impl Gen {
         }
     }
 
+    /// A discarded constructor needs only its argument's effects. There is no
+    /// function return type to supply the other half of `Result` here.
+    fn discard(&mut self, value: &Expr) {
+        if let Expr::Call { name, args, .. } = value
+            && matches!(name.as_str(), "some" | "ok" | "err")
+        {
+            self.discard(&args[0]);
+            return;
+        }
+        let ty = self.t.type_of(value);
+        let expr = self.emit_expr(value);
+        match ty {
+            Ty::Unit => self.line(expr),
+            // Even a discarded nil or [] needs a contextual type.
+            _ if ty.has_unknown() => self.line(format!("let _: {} = {}", ty_text(&ty), expr)),
+            _ => self.line(format!("let _ = {}", expr)),
+        }
+    }
+
     fn block(&mut self, body: &[Stmt]) {
         self.indent += 1;
         self.t.push_scope();
-        for stmt in body {
-            self.emit_stmt(stmt);
-        }
+        self.emit_stmts(body);
         self.t.pop_scope();
         self.indent -= 1;
     }
@@ -892,9 +930,7 @@ impl Gen {
         self.indent += 1;
         self.t.push_scope();
         self.t.declare(var.to_string(), elem_ty);
-        for stmt in body {
-            self.emit_stmt(stmt);
-        }
+        self.emit_stmts(body);
         self.t.pop_scope();
         self.indent -= 1;
         self.line("}".into());

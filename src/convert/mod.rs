@@ -550,8 +550,9 @@ fn rust_ident(name: &str) -> String {
     reserve(name, RUST_RESERVED)
 }
 
-/// Swift's keywords (declaration, statement, and expression).
+/// Swift's keywords and the module the generated code uses for I/O and exit.
 const SWIFT_RESERVED: &[&str] = &[
+    "Foundation",
     "associatedtype",
     "class",
     "deinit",
