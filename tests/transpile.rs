@@ -159,6 +159,40 @@ fn a_top_level_main_runs_itself_everywhere() {
     assert_prints_everywhere(src, "mainrun", expected);
 }
 
+#[test]
+fn swift_distinguishes_a_script_return_from_a_function_return() {
+    let src = "func greet() {\n    print(\"hi\")\n    return\n}\ngreet()\nfor i in 0..4 {\n    if i == 2 {\n        return\n    }\n    print(i)\n}\nprint(\"never\")\n";
+    let program = parser::parse(lexer::lex(src).unwrap()).unwrap();
+    let swift = convert::to_swift(&program);
+    assert!(swift.contains("    return\n}"), "{swift}");
+    assert!(swift.contains("Foundation.exit(0)"), "{swift}");
+    assert_prints_everywhere(src, "script_return", "hi\n0\n1\n");
+}
+
+#[test]
+fn swift_evaluates_a_script_return_value_once_before_stopping() {
+    let src = "func answer() -> int {\n    print(\"called\")\n    return 42\n}\nreturn ok(answer())\nprint(\"never\")\n";
+    let program = parser::parse(lexer::lex(src).unwrap()).unwrap();
+    let swift = convert::to_swift(&program);
+    assert!(
+        swift.ends_with("let _ = answer()\nFoundation.exit(0)\n"),
+        "{swift}"
+    );
+    if let Some(run) = build_run("return_value", "swift", src) {
+        assert!(run.status.success());
+        assert_eq!(run.stdout, b"called\n");
+    }
+}
+
+#[test]
+fn swift_can_discard_an_untyped_return_even_with_a_local_named_foundation() {
+    let src = "let Foundation = 1\nlet exit = 2\nprint(Foundation + exit)\nreturn none\n";
+    if let Some(run) = build_run("return_none", "swift", src) {
+        assert!(run.status.success());
+        assert_eq!(run.stdout, b"3\n");
+    }
+}
+
 /// A built Rust program piped into `head` ends quietly, the way `lux run` and the
 /// Go and Swift builds do — not with the panic and backtrace note Rust's runtime
 /// prints when a closed pipe surfaces as an error `println!` unwraps. A learner

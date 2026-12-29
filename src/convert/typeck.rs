@@ -1348,7 +1348,7 @@ fn body_always_returns(stmts: &[Stmt]) -> bool {
     stmts.iter().any(stmt_always_returns)
 }
 
-fn stmt_always_returns(s: &Stmt) -> bool {
+pub(super) fn stmt_always_returns(s: &Stmt) -> bool {
     match s {
         Stmt::Return { .. } => true,
         Stmt::If {

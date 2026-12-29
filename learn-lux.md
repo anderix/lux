@@ -1138,6 +1138,10 @@ the kind worth meeting head-on instead of hiding.
   function. This is why the `main` learn topic scopes the graduation to Rust and
   Go — Swift, like lux, lets the file be the program, so it has no `main` step to
   teach, and `@main` belongs in the Swift transition guide, not here.
+- **A top-level `return` ends a script.** In a file without `main`, even a
+  `return` inside a loop can end the program. Swift forbids a bare `return`
+  there, so the translation uses `Foundation.exit(0)`. If the `return` has
+  a value, its expression runs once and the result is discarded.
 
 `examples/keep.lux`, the crawl world, is the program every learner is handed, so
 it must build everywhere: it converts and compiles on all three backends and
