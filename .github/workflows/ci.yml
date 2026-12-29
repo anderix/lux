@@ -35,7 +35,8 @@ jobs:
   # cargo test again (now with every backend present) plus the conformance and
   # flex corpora against the freshly-built binary.
   conformance:
-    runs-on: ubuntu-latest
+    # setup-swift v2 refuses Ubuntu 26.04, which ubuntu-latest now is.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Install Rust
