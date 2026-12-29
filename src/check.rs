@@ -423,10 +423,45 @@ fn reject_outward_value_reads(program: &[Stmt]) -> Result<(), LuxError> {
     }
     for stmt in program {
         if let Stmt::Func { params, body, .. } = stmt {
-            walk_reads(body, &top_level, &mut fresh_scope(params))?;
+            walk_reads(
+                body,
+                &ReadCheck::Outward(&top_level),
+                &mut fresh_scope(params),
+            )?;
         }
     }
     Ok(())
+}
+
+/// The CLI resolves every value name. The existing outward-read check used by
+/// `check` retains its narrower behavior.
+enum ReadCheck<'a> {
+    Outward(&'a HashSet<&'a str>),
+    Defined(&'a HashSet<&'a str>),
+}
+
+/// Resolve references before any CLI command executes or emits the program.
+/// The separate entry point keeps the shared declaration checks unchanged.
+pub fn check_cli_references(program: &[Stmt]) -> Result<(), LuxError> {
+    check_function_calls(program, false)?;
+    let enums = program
+        .iter()
+        .filter_map(|s| match s {
+            Stmt::Enum { name, .. } => Some(name.as_str()),
+            _ => None,
+        })
+        // The interpreter registers these built-in enums as well.
+        .chain(["Option", "Result"])
+        .collect();
+    walk_reads(
+        program,
+        &ReadCheck::Defined(&enums),
+        &mut vec![HashSet::new()],
+    )
+}
+
+fn visible(scopes: &[HashSet<String>], name: &str) -> bool {
+    scopes.iter().any(|s| s.contains(name))
 }
 
 /// A function's opening scope: just its parameters. A nested function gets its own.
@@ -436,65 +471,73 @@ fn fresh_scope(params: &[Param]) -> Vec<HashSet<String>> {
 
 fn walk_reads(
     stmts: &[Stmt],
-    top_level: &HashSet<&str>,
+    check: &ReadCheck<'_>,
     scopes: &mut Vec<HashSet<String>>,
 ) -> Result<(), LuxError> {
     for stmt in stmts {
         match stmt {
             Stmt::Let { name, value, .. } => {
-                walk_read_expr(value, top_level, scopes)?;
+                walk_read_expr(value, check, scopes)?;
                 scopes.last_mut().unwrap().insert(name.clone());
             }
             Stmt::Var { name, value, .. } => {
                 if let Some(v) = value {
-                    walk_read_expr(v, top_level, scopes)?;
+                    walk_read_expr(v, check, scopes)?;
                 }
                 scopes.last_mut().unwrap().insert(name.clone());
             }
             // A nested function starts fresh too, seeing only its own parameters — the
             // outer function's locals are no more visible to it than the file's are.
-            Stmt::Func { params, body, .. } => {
-                walk_reads(body, top_level, &mut fresh_scope(params))?
-            }
+            Stmt::Func { params, body, .. } => walk_reads(body, check, &mut fresh_scope(params))?,
             Stmt::Assign { target, value, .. } => {
-                walk_target_reads(target, top_level, scopes)?;
-                walk_read_expr(value, top_level, scopes)?;
+                if matches!(check, ReadCheck::Defined(_))
+                    && let Some(root) = target.place_root()
+                    && !visible(scopes, root)
+                {
+                    return Err(
+                        LuxError::new(format!("`{root}` is not defined"), target.span())
+                            .with_note("declare it first with let or var")
+                            .with_learn("variables", "a name has to be made before it's used"),
+                    );
+                }
+                walk_target_reads(target, check, scopes)?;
+                walk_read_expr(value, check, scopes)?;
             }
             Stmt::Return { value, .. } => {
                 if let Some(v) = value {
-                    walk_read_expr(v, top_level, scopes)?;
+                    walk_read_expr(v, check, scopes)?;
                 }
             }
-            Stmt::Expr(e) => walk_read_expr(e, top_level, scopes)?,
+            Stmt::Expr(e) => walk_read_expr(e, check, scopes)?,
             Stmt::If {
                 cond,
                 then_body,
                 else_body,
                 ..
             } => {
-                walk_read_expr(cond, top_level, scopes)?;
+                walk_read_expr(cond, check, scopes)?;
                 scopes.push(HashSet::new());
-                walk_reads(then_body, top_level, scopes)?;
+                walk_reads(then_body, check, scopes)?;
                 scopes.pop();
                 if let Some(e) = else_body {
                     scopes.push(HashSet::new());
-                    walk_reads(e, top_level, scopes)?;
+                    walk_reads(e, check, scopes)?;
                     scopes.pop();
                 }
             }
             Stmt::While { cond, body, .. } => {
-                walk_read_expr(cond, top_level, scopes)?;
+                walk_read_expr(cond, check, scopes)?;
                 scopes.push(HashSet::new());
-                walk_reads(body, top_level, scopes)?;
+                walk_reads(body, check, scopes)?;
                 scopes.pop();
             }
             Stmt::For {
                 var, iter, body, ..
             } => {
-                walk_read_expr(iter, top_level, scopes)?;
+                walk_read_expr(iter, check, scopes)?;
                 scopes.push(HashSet::new());
                 scopes.last_mut().unwrap().insert(var.clone());
-                walk_reads(body, top_level, scopes)?;
+                walk_reads(body, check, scopes)?;
                 scopes.pop();
             }
             Stmt::Struct { .. } | Stmt::Enum { .. } => {}
@@ -503,43 +546,53 @@ fn walk_reads(
     Ok(())
 }
 
-/// An assignment target: its root name is a write, left to its own rule (the interpreter
-/// gives it a different note, and this is the read half only). Any index within it —
-/// `xs[i] = …` — is still a read and is checked.
+/// An assignment target's root is handled separately as a write, with its own
+/// diagnostic. Any index within it — `xs[i] = …` — is still a read.
 fn walk_target_reads(
     target: &Expr,
-    top_level: &HashSet<&str>,
+    check: &ReadCheck<'_>,
     scopes: &mut Vec<HashSet<String>>,
 ) -> Result<(), LuxError> {
     match target {
         Expr::Ident(..) => {}
         Expr::Index { base, index, .. } => {
-            walk_target_reads(base, top_level, scopes)?;
-            walk_read_expr(index, top_level, scopes)?;
+            walk_target_reads(base, check, scopes)?;
+            walk_read_expr(index, check, scopes)?;
         }
-        Expr::Field { base, .. } => walk_target_reads(base, top_level, scopes)?,
-        other => walk_read_expr(other, top_level, scopes)?,
+        Expr::Field { base, .. } => walk_target_reads(base, check, scopes)?,
+        other => walk_read_expr(other, check, scopes)?,
     }
     Ok(())
 }
 
 fn walk_read_expr(
     e: &Expr,
-    top_level: &HashSet<&str>,
+    check: &ReadCheck<'_>,
     scopes: &mut Vec<HashSet<String>>,
 ) -> Result<(), LuxError> {
     match e {
-        // The one place a name is read as a value. If nothing in the function's own
-        // scope holds it and it names a top-level binding, the function reached outward.
         Expr::Ident(name, span) => {
-            if !scopes.iter().any(|s| s.contains(name)) && top_level.contains(name.as_str()) {
-                return Err(outward_read_error(name, *span));
+            if !visible(scopes, name) {
+                match check {
+                    ReadCheck::Outward(top_level) if top_level.contains(name.as_str()) => {
+                        return Err(outward_read_error(name, *span));
+                    }
+                    ReadCheck::Defined(_) if name != "none" => {
+                        return Err(LuxError::new(format!("`{name}` is not defined"), *span)
+                            .with_note("declare it with let or var before using it")
+                            .with_learn(
+                                "scope",
+                                "a name lives only inside the { } where it's made",
+                            ));
+                    }
+                    _ => {}
+                }
             }
         }
         Expr::Match {
             scrutinee, arms, ..
         } => {
-            walk_read_expr(scrutinee, top_level, scopes)?;
+            walk_read_expr(scrutinee, check, scopes)?;
             for arm in arms {
                 scopes.push(HashSet::new());
                 if let Pattern::Variant { bindings, .. } = &arm.pattern {
@@ -547,39 +600,54 @@ fn walk_read_expr(
                         scopes.last_mut().unwrap().insert(b.clone());
                     }
                 }
-                walk_read_expr(&arm.body, top_level, scopes)?;
+                walk_read_expr(&arm.body, check, scopes)?;
                 scopes.pop();
             }
         }
         Expr::Array(items, _) => {
             for x in items {
-                walk_read_expr(x, top_level, scopes)?;
+                walk_read_expr(x, check, scopes)?;
             }
         }
-        Expr::Unary { rhs, .. } => walk_read_expr(rhs, top_level, scopes)?,
+        Expr::Unary { rhs, .. } => walk_read_expr(rhs, check, scopes)?,
         Expr::Binary { lhs, rhs, .. } => {
-            walk_read_expr(lhs, top_level, scopes)?;
-            walk_read_expr(rhs, top_level, scopes)?;
+            walk_read_expr(lhs, check, scopes)?;
+            walk_read_expr(rhs, check, scopes)?;
         }
         Expr::Index { base, index, .. } => {
-            walk_read_expr(base, top_level, scopes)?;
-            walk_read_expr(index, top_level, scopes)?;
+            walk_read_expr(base, check, scopes)?;
+            walk_read_expr(index, check, scopes)?;
         }
         Expr::Range { start, end, .. } => {
-            walk_read_expr(start, top_level, scopes)?;
-            walk_read_expr(end, top_level, scopes)?;
+            walk_read_expr(start, check, scopes)?;
+            walk_read_expr(end, check, scopes)?;
         }
         Expr::Call { args, .. } => {
             for a in args {
-                walk_read_expr(a, top_level, scopes)?;
+                walk_read_expr(a, check, scopes)?;
             }
         }
         Expr::StructLit { fields, .. } | Expr::EnumLit { fields, .. } => {
             for (_, v) in fields {
-                walk_read_expr(v, top_level, scopes)?;
+                walk_read_expr(v, check, scopes)?;
             }
         }
-        Expr::Field { base, .. } => walk_read_expr(base, top_level, scopes)?,
+        Expr::Field { base, .. } => {
+            // A bare enum case such as Color.red is field syntax, but its base
+            // is a type name rather than a value binding.
+            if let ReadCheck::Defined(enums) = check
+                && let Expr::Ident(name, span) = base.as_ref()
+                && !visible(scopes, name)
+            {
+                if enums.contains(name.as_str()) {
+                    return Ok(());
+                }
+                return Err(LuxError::new(format!("`{name}` is not defined"), *span)
+                    .with_note("if it's an enum, declare it with `enum`; otherwise declare the value with let or var")
+                    .with_learn("variables", "a name has to be made before it's used"));
+            }
+            walk_read_expr(base, check, scopes)?;
+        }
         Expr::Int(..) | Expr::Float(..) | Expr::Str(..) | Expr::Bool(..) => {}
     }
     Ok(())
@@ -604,10 +672,19 @@ fn walk_read_expr(
 /// would lean on inference that assumes a well-formed program, and refusing a valid
 /// one is worse than the wall of rustc it was meant to prevent.
 pub fn check_before_emit(program: &[Stmt]) -> Result<(), LuxError> {
-    let funcs: HashMap<&str, usize> = program
+    check_function_calls(program, true)?;
+    check_param_writes(program)
+}
+
+// The CLI name pass checks existence only; the emitter retains its existing
+// additional arity check.
+fn check_function_calls(program: &[Stmt], check_arity: bool) -> Result<(), LuxError> {
+    let funcs: HashMap<&str, Option<usize>> = program
         .iter()
         .filter_map(|s| match s {
-            Stmt::Func { name, params, .. } => Some((name.as_str(), params.len())),
+            Stmt::Func { name, params, .. } => {
+                Some((name.as_str(), check_arity.then_some(params.len())))
+            }
             _ => None,
         })
         .collect();
@@ -620,9 +697,7 @@ pub fn check_before_emit(program: &[Stmt]) -> Result<(), LuxError> {
             _ => None,
         })
         .collect();
-    check_calls(program, &funcs, &types)?;
-    check_param_writes(program)?;
-    Ok(())
+    check_calls(program, &funcs, &types)
 }
 
 /// The rules that make a top-level `func main` the program's entry point. lux
@@ -909,11 +984,11 @@ fn reject_empty_array_value(value: &Expr) -> Result<(), LuxError> {
 // ----- calls: unknown function, wrong argument count -----------------------
 
 /// Walk every call in the program, reporting the first that names a function that
-/// isn't there or passes the wrong number of values. The messages are the
+/// isn't there or, when checking arity, passes the wrong number of values. The messages are the
 /// interpreter's own, so the same mistake reads the same whether it's run or built.
 fn check_calls(
     stmts: &[Stmt],
-    funcs: &HashMap<&str, usize>,
+    funcs: &HashMap<&str, Option<usize>>,
     types: &HashSet<&str>,
 ) -> Result<(), LuxError> {
     for stmt in stmts {
@@ -963,7 +1038,7 @@ fn check_calls(
 
 fn check_call_expr(
     e: &Expr,
-    funcs: &HashMap<&str, usize>,
+    funcs: &HashMap<&str, Option<usize>>,
     types: &HashSet<&str>,
 ) -> Result<(), LuxError> {
     match e {
@@ -1020,14 +1095,16 @@ fn check_one_call(
     name: &str,
     argc: usize,
     span: crate::diagnostic::Span,
-    funcs: &HashMap<&str, usize>,
+    funcs: &HashMap<&str, Option<usize>>,
     types: &HashSet<&str>,
 ) -> Result<(), LuxError> {
     if BUILTINS.contains(&name) || matches!(name, "some" | "ok" | "err") {
         return Ok(());
     }
     if let Some(&arity) = funcs.get(name) {
-        if argc != arity {
+        if let Some(arity) = arity
+            && argc != arity
+        {
             return Err(LuxError::new(
                 format!(
                     "function `{}` expects {} but got {}",
