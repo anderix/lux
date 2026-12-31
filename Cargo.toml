@@ -10,6 +10,16 @@ homepage = "https://anderix.com/lux/"
 keywords = ["teaching", "language", "interpreter", "transpiler", "education"]
 categories = ["command-line-utilities", "compilers"]
 
+[package.metadata.deb]
+maintainer = "David M. Anderson <david.anderson@excelano.com>"
+extended-description = """
+lux is a small language built to be a great first language and then to be
+outgrown. Every feature is the simplest version of an idea you meet again in
+Rust, Swift, and Go, so the idea carries over when you move on to one of those:
+you relearn the syntax, not the concept."""
+section = "devel"
+depends = "$auto, libc6"
+
 [dependencies]
 
 [lib]
