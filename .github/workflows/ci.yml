@@ -38,7 +38,7 @@ jobs:
     # setup-swift v2 refuses Ubuntu 26.04, which ubuntu-latest now is.
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Rust
         run: rustup toolchain install stable --profile minimal
       - uses: Swatinem/rust-cache@v2
